@@ -127,7 +127,7 @@
   </ul>
 
   <h2>Options</h2>
-  <p>Three render modes (truecolor, 8 ANSI colours and black &amp; white), several built-in character sets or your own, from 30 to 200 columns, PNG and animated-GIF export (made by the library itself), video recording and copy as plain text.</p>
+  <p>Three render modes (truecolor, 8 ANSI colours and black &amp; white), several built-in character sets or your own, from 30 to 200 columns, PNG and animated-GIF export (made by the library itself), mp4 video export and copy as plain text.</p>
 
   <h2>Use it from your terminal</h2>
   <p><code>pip install movie-ascii</code> and then <code>movie-ascii clip.mp4 -m truecolor -w 120</code>. Source code on <a href="https://github.com/marabunta-labs/movie-ascii" target="_blank" rel="noopener">GitHub</a>, package on <a href="https://pypi.org/project/movie-ascii/" target="_blank" rel="noopener">PyPI</a>.</p>
@@ -271,6 +271,7 @@ $('tabs').onclick = e => {
 
 function stop() {
   if (rec) stopRec(false);
+  if (exp) exp.cancel = true;
   running = false; src = null;
   if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
   if (objUrl) { URL.revokeObjectURL(objUrl); objUrl = null; }
@@ -403,6 +404,7 @@ function begin(animated) {
   const tick = () => {
     if (!running) return;
     requestAnimationFrame(tick);
+    if (exp) return;
     const t = src instanceof HTMLVideoElement ? src.currentTime : -2;
     if (src instanceof HTMLVideoElement && src.readyState < 2) return;
     if (!animated && !dirty) return;
@@ -469,11 +471,89 @@ function stopRec(save = true) {
   r.save = save;
   if (r.mr && r.mr.state !== 'inactive') r.mr.stop();
   r.canvas.remove(); out.style.display = ''; dirty = true;
-  $('recvid').textContent = 'Record video';
+  $('recvid').textContent = recLabel;
   if (save) $('status').textContent = 'Video saved';
 }
 orig.addEventListener('ended', () => rec && stopRec());
-$('recvid').onclick = () => rec ? stopRec() : startRec();
+/* Faster-than-playback export: seek frame by frame, render with the library, encode with WebCodecs */
+const CAN_WC = !!(window.VideoEncoder && window.VideoFrame && window.AudioEncoder && window.AudioData);
+const recLabel = CAN_WC ? 'Save video' : 'Record video';
+$('recvid').textContent = recLabel;
+let exp = null;
+const seekTo = t => new Promise(res => { const to = setTimeout(res, 3000); orig.addEventListener('seeked', () => { clearTimeout(to); res(); }, { once: true }); orig.currentTime = t; });
+async function exportVideo() {
+  if (kind !== 'video' || !src || !ready() || !isFinite(orig.duration)) return;
+  const FPS = 30, cols = +$('cols').value, mode = $('mode').value, cs = csName(), dur = orig.duration;
+  const e = exp = { cancel: false }, btn = $('recvid'), resume = orig.currentTime;
+  const maxW = Math.max(160, Math.min(480, cols * 3));
+  track('export_video');
+  orig.pause(); btn.textContent = 'Cancel'; $('status').textContent = 'Preparing…';
+  let venc, aenc;
+  try {
+    const { Muxer, ArrayBufferTarget } = await import('/vendor/mp4-muxer.mjs');
+    // first frame fixes the output size
+    await seekTo(0);
+    const f0 = grab(maxW);
+    const [b0, w0, h0] = py.globals.get('render_img')(f0.d, f0.h, f0.w, cols, mode, cs).toJs();
+    const W = w0 & ~1, H = h0 & ~1;
+    // audio (optional): decode the file's sound track
+    let abuf = null, ach = 2;
+    try {
+      const ac = new AudioContext();
+      abuf = await ac.decodeAudioData(await (await fetch(objUrl)).arrayBuffer()); ac.close();
+      ach = Math.min(2, abuf.numberOfChannels);
+      const ok = await AudioEncoder.isConfigSupported({ codec: 'mp4a.40.2', sampleRate: abuf.sampleRate, numberOfChannels: ach });
+      if (!ok.supported) abuf = null;
+    } catch (err) { abuf = null; }
+    const muxer = new Muxer({
+      target: new ArrayBufferTarget(), fastStart: 'in-memory',
+      video: { codec: 'avc', width: W, height: H },
+      ...(abuf ? { audio: { codec: 'aac', sampleRate: abuf.sampleRate, numberOfChannels: ach } } : {})
+    });
+    let encErr = null;
+    venc = new VideoEncoder({ output: (c, m) => muxer.addVideoChunk(c, m), error: er => encErr = er });
+    venc.configure({ codec: 'avc1.42002A', width: W, height: H, bitrate: 4000000, framerate: FPS });
+    const rc = document.createElement('canvas'); rc.width = W; rc.height = H; const rctx = rc.getContext('2d');
+    const total = Math.floor(dur * FPS);
+    for (let i = 0; i < total; i++) {
+      if (e.cancel) throw new Error('cancelled');
+      if (encErr) throw encErr;
+      if (i) await seekTo(Math.min(i / FPS, dur - 0.001));
+      const f = grab(maxW);
+      const [bytes, w, h] = py.globals.get('render_img')(f.d, f.h, f.w, cols, mode, cs).toJs();
+      rctx.putImageData(new ImageData(new Uint8ClampedArray(bytes), w, h), 0, 0, 0, 0, W, H);
+      const vf = new VideoFrame(rc, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
+      venc.encode(vf, { keyFrame: i % 60 === 0 }); vf.close();
+      while (venc.encodeQueueSize > 6) await new Promise(r => setTimeout(r, 5));
+      if (i % 5 === 0) $('status').textContent = `Rendering video… ${Math.round(100 * i / total)}%`;
+    }
+    await venc.flush();
+    if (abuf) {
+      $('status').textContent = 'Encoding audio…';
+      aenc = new AudioEncoder({ output: (c, m) => muxer.addAudioChunk(c, m), error: er => encErr = er });
+      aenc.configure({ codec: 'mp4a.40.2', sampleRate: abuf.sampleRate, numberOfChannels: ach, bitrate: 128000 });
+      const step = abuf.sampleRate, n = Math.min(abuf.length, Math.floor(dur * abuf.sampleRate));
+      for (let o = 0; o < n; o += step) {
+        const len = Math.min(step, n - o), data = new Float32Array(len * ach);
+        for (let c = 0; c < ach; c++) data.set(abuf.getChannelData(c).subarray(o, o + len), c * len);
+        const ad = new AudioData({ format: 'f32-planar', sampleRate: abuf.sampleRate, numberOfFrames: len, numberOfChannels: ach, timestamp: Math.round(o * 1e6 / abuf.sampleRate), data });
+        aenc.encode(ad); ad.close();
+      }
+      await aenc.flush();
+    }
+    if (encErr) throw encErr;
+    muxer.finalize();
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([muxer.target.buffer], { type: 'video/mp4' }));
+    a.download = 'movie-ascii.mp4'; a.click();
+    $('status').textContent = 'Video saved' + (abuf ? '' : ' (no audio)');
+  } catch (err) {
+    $('status').textContent = err.message === 'cancelled' ? 'Export cancelled' : 'Could not export the video: ' + err.message;
+  }
+  try { venc && venc.state !== 'closed' && venc.close(); aenc && aenc.state !== 'closed' && aenc.close(); } catch (er) {}
+  exp = null; btn.textContent = recLabel;
+  if (src === orig) { await seekTo(resume); dirty = true; }
+}
+$('recvid').onclick = () => rec ? stopRec() : exp ? (exp.cancel = true) : CAN_WC ? exportVideo() : startRec();
 let gifFile = null;
 $('gifsave').onclick = async () => {
   if (!gifFile || !ready()) return;

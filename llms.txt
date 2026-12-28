@@ -3,7 +3,7 @@
 > Free online converter that turns photos, GIFs, videos, webcam and YouTube links into ASCII art, running in your browser on the open-source movie-ascii Python library. Files are processed on your device and never uploaded.
 
 ## Pages
-- [movie-ascii: video to ASCII art converter online](https://movie-ascii.vercel.app/): Try photos, GIFs, videos, webcam and YouTube links. Choose render mode, charset and columns; export PNG or copy the text.
+- [movie-ascii: video to ASCII art converter online](https://movie-ascii.vercel.app/): Try photos, GIFs, videos, webcam and YouTube links. Choose render mode, charset and columns; export PNG, GIF or mp4 video, or copy the text.
 
 ## Code
 - [movie-ascii on GitHub](https://github.com/marabunta-labs/movie-ascii): the Python library and command-line tool (MIT).
