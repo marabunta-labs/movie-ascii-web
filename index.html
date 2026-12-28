@@ -54,7 +54,7 @@
   .cli small { display:block; color:var(--dim); margin-bottom:4px; }
   a { color:var(--acc); }
   main { padding:18px; display:flex; flex-direction:column; gap:12px; min-width:0; }
-  #stage { flex:1; min-height:360px; background:#000; border:1px solid var(--line); border-radius:10px; display:flex; align-items:center; justify-content:center; overflow:hidden; position:relative; }
+  #stage { flex:none; height:calc(100vh - 110px); min-height:360px; background:#000; border:1px solid var(--line); border-radius:10px; display:flex; align-items:center; justify-content:center; overflow:hidden; position:relative; }
   #out { margin:0; white-space:pre; color:#ddd; font-family:'JetBrains Mono','Fira Code',Menlo,Consolas,monospace; letter-spacing:0; }
   #hint { position:absolute; color:var(--dim); text-align:center; padding:20px; max-width:420px; }
   #hint b { color:var(--fg); }
@@ -113,11 +113,6 @@
   <div id="stage"><pre id="out"></pre><div id="hint"></div></div>
   <div id="bar"><span id="status"></span><label class="mir" id="mirw" style="display:none"><input type="checkbox" id="mir" checked> mirror</label><span id="fps"></span></div>
   <video id="orig" controls playsinline></video>
-</main>
-</div>
-
-<noscript><p style="padding:18px;text-align:center">movie-ascii needs JavaScript and WebAssembly to run in your browser.</p></noscript>
-
 <section class="about" id="about">
   <h2>What is movie-ascii?</h2>
   <p>movie-ascii is a free, open-source Python library that turns videos, GIFs and images into ASCII art. This page runs the very same library inside your browser through WebAssembly, so you can try it without installing anything.</p>
@@ -144,6 +139,12 @@
 </section>
 
 <footer>Made by <a href="https://marabunta-labs.vercel.app/">Marabunta Labs</a> · <a href="/privacy.html">Privacy and cookies</a> · <button type="button" onclick="window.openCookieSettings &amp;&amp; window.openCookieSettings()">Manage cookies</button></footer>
+</main>
+</div>
+
+<noscript><p style="padding:18px;text-align:center">movie-ascii needs JavaScript and WebAssembly to run in your browser.</p></noscript>
+
+
 
 <script>
 'use strict';
