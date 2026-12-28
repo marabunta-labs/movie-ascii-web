@@ -103,6 +103,7 @@
   <div><label class="f">Columns: <span id="colsv">80</span></label><input type="range" id="cols" min="30" max="200" step="2" value="80"></div>
 
   <div class="row"><button class="btn" id="png" disabled>Save PNG</button><button class="btn" id="copy" disabled>Copy text</button></div>
+  <div class="row"><button class="btn" id="gifsave" style="display:none">Save as GIF</button></div>
 
   <div class="cli"><small>Same result in your terminal:</small><span id="cmd"></span></div>
   <div class="cli" style="color:var(--fg)"><small>Install</small>pip install movie-ascii</div>
@@ -126,7 +127,7 @@
   </ul>
 
   <h2>Options</h2>
-  <p>Three render modes (truecolor, 8 ANSI colours and black &amp; white), several built-in character sets or your own, from 30 to 200 columns, PNG export and copy as plain text.</p>
+  <p>Three render modes (truecolor, 8 ANSI colours and black &amp; white), several built-in character sets or your own, from 30 to 200 columns, PNG and animated-GIF export (made by the library itself) and copy as plain text.</p>
 
   <h2>Use it from your terminal</h2>
   <p><code>pip install movie-ascii</code> and then <code>movie-ascii clip.mp4 -m truecolor -w 120</code>. Source code on <a href="https://github.com/marabunta-labs/movie-ascii" target="_blank" rel="noopener">GitHub</a>, package on <a href="https://pypi.org/project/movie-ascii/" target="_blank" rel="noopener">PyPI</a>.</p>
@@ -189,6 +190,20 @@ def export_png(buf, h, w, cols, mode, cs):
     cv2.imwrite("/tmp/frame.png", _bgr(buf, h, w))
     M.export_to_file("/tmp/frame.png", cols, mode, cs, "/tmp/out.png")
 
+def export_gif(data, cols, mode, cs):
+    import io
+    from PIL import Image, ImageSequence
+    im = Image.open(io.BytesIO(data.to_py()))
+    frames = []
+    for fr in ImageSequence.Iterator(im):
+        d = fr.info.get("duration", 100) / 1000.0
+        rgb = fr.convert("RGB")
+        if rgb.width > 640:
+            rgb = rgb.resize((640, max(1, round(rgb.height * 640 / rgb.width))))
+        frames.append((cv2.cvtColor(np.array(rgb), cv2.COLOR_RGB2BGR), d))
+    M.export_to_file(None, cols, mode, cs, "/tmp/out.gif", gif_frames=frames)
+    return len(frames)
+
 def yt_id(url):
     return M.get_youtube_id(url.strip())
 
@@ -235,7 +250,7 @@ function buildSrc() {
 }
 $('tabs').onclick = e => {
   const k = e.target.dataset.k; if (!k) return;
-  stop(); kind = k;
+  stop(); kind = k; gifFile = null; $('gifsave').style.display = 'none';
   document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === e.target));
   buildSrc(); out.innerHTML = ''; $('status').textContent = ''; $('fps').textContent = '';
   $('png').disabled = $('copy').disabled = true; update();
@@ -255,6 +270,7 @@ function stop() {
 }
 function loadFile(f) {
   stop(); objUrl = URL.createObjectURL(f); $('status').textContent = f.name;
+  gifFile = kind === 'gif' ? f : null; $('gifsave').style.display = gifFile ? '' : 'none';
   if (kind === 'video') {
     orig.src = objUrl; orig.style.display = 'block'; orig.muted = false; orig.controls = true; src = orig;
     orig.onloadeddata = () => begin(true);
@@ -402,6 +418,21 @@ $('png').onclick = () => {
   const bytes = py.FS.readFile('/tmp/out.png');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes], { type: 'image/png' }));
   a.download = 'movie-ascii.png'; a.click();
+};
+let gifFile = null;
+$('gifsave').onclick = async () => {
+  if (!gifFile || !ready()) return;
+  const b = $('gifsave'), old = b.textContent; b.disabled = true; b.textContent = 'Rendering…';
+  await new Promise(r => setTimeout(r, 50));
+  try {
+    track('export_gif');
+    const data = new Uint8Array(await gifFile.arrayBuffer());
+    py.globals.get('export_gif')(data, +$('cols').value, $('mode').value, csName());
+    const bytes = py.FS.readFile('/tmp/out.gif');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes], { type: 'image/gif' }));
+    a.download = 'movie-ascii.gif'; a.click();
+  } catch (e) { $('status').textContent = 'Could not export the GIF: ' + e.message; }
+  b.disabled = false; b.textContent = old;
 };
 $('copy').onclick = async () => {
   const f = grab(480); if (!f || !ready()) return;
