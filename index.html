@@ -103,7 +103,7 @@
   <div><label class="f">Columns: <span id="colsv">80</span></label><input type="range" id="cols" min="30" max="200" step="2" value="80"></div>
 
   <div class="row"><button class="btn" id="png" disabled>Save PNG</button><button class="btn" id="copy" disabled>Copy text</button></div>
-  <div class="row"><button class="btn" id="gifsave" style="display:none">Save as GIF</button></div>
+  <div class="row"><button class="btn" id="gifsave" style="display:none">Save as GIF</button><button class="btn" id="recvid" style="display:none">Record video</button></div>
 
   <div class="cli"><small>Same result in your terminal:</small><span id="cmd"></span></div>
   <div class="cli" style="color:var(--fg)"><small>Install</small>pip install movie-ascii</div>
@@ -127,7 +127,7 @@
   </ul>
 
   <h2>Options</h2>
-  <p>Three render modes (truecolor, 8 ANSI colours and black &amp; white), several built-in character sets or your own, from 30 to 200 columns, PNG and animated-GIF export (made by the library itself) and copy as plain text.</p>
+  <p>Three render modes (truecolor, 8 ANSI colours and black &amp; white), several built-in character sets or your own, from 30 to 200 columns, PNG and animated-GIF export (made by the library itself), video recording and copy as plain text.</p>
 
   <h2>Use it from your terminal</h2>
   <p><code>pip install movie-ascii</code> and then <code>movie-ascii clip.mp4 -m truecolor -w 120</code>. Source code on <a href="https://github.com/marabunta-labs/movie-ascii" target="_blank" rel="noopener">GitHub</a>, package on <a href="https://pypi.org/project/movie-ascii/" target="_blank" rel="noopener">PyPI</a>.</p>
@@ -204,6 +204,15 @@ def export_gif(data, cols, mode, cs):
     M.export_to_file(None, cols, mode, cs, "/tmp/out.gif", gif_frames=frames)
     return len(frames)
 
+_atlas = {}
+def render_img(buf, h, w, cols, mode, cs):
+    key = (cs, M.CHARSETS[cs])
+    if key not in _atlas:
+        _atlas[key] = M._init_ascii_renderer(cs)
+    a, cw, ch = _atlas[key]
+    im = M._render_frame_to_pil(M.resize_image(_bgr(buf, h, w), cols), mode, cs, a, cw, ch).convert("RGBA")
+    return (im.tobytes(), im.width, im.height)
+
 def yt_id(url):
     return M.get_youtube_id(url.strip())
 
@@ -250,7 +259,7 @@ function buildSrc() {
 }
 $('tabs').onclick = e => {
   const k = e.target.dataset.k; if (!k) return;
-  stop(); kind = k; gifFile = null; $('gifsave').style.display = 'none';
+  stop(); kind = k; gifFile = null; $('gifsave').style.display = $('recvid').style.display = 'none';
   document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === e.target));
   buildSrc(); out.innerHTML = ''; $('status').textContent = ''; $('fps').textContent = '';
   $('png').disabled = $('copy').disabled = true; update();
@@ -261,6 +270,7 @@ $('tabs').onclick = e => {
 }));
 
 function stop() {
+  if (rec) stopRec(false);
   running = false; src = null;
   if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
   if (objUrl) { URL.revokeObjectURL(objUrl); objUrl = null; }
@@ -270,7 +280,7 @@ function stop() {
 }
 function loadFile(f) {
   stop(); objUrl = URL.createObjectURL(f); $('status').textContent = f.name;
-  gifFile = kind === 'gif' ? f : null; $('gifsave').style.display = gifFile ? '' : 'none';
+  gifFile = kind === 'gif' ? f : null; $('gifsave').style.display = gifFile ? '' : 'none'; $('recvid').style.display = kind === 'video' ? '' : 'none';
   if (kind === 'video') {
     orig.src = objUrl; orig.style.display = 'block'; orig.muted = false; orig.controls = true; src = orig;
     orig.onloadeddata = () => begin(true);
@@ -376,6 +386,7 @@ function drawOnce() {
   if (!src || !ready()) return;
   const cols = +$('cols').value, f = grab(Math.max(160, Math.min(480, cols * 3)));
   if (!f) return;
+  if (rec) { drawRec(f, cols); return; }
   out.innerHTML = py.globals.get('render')(f.d, f.h, f.w, cols, $('mode').value, csName());
   fit(cols, f.w, f.h); hint.style.display = 'none';
   $('png').disabled = $('copy').disabled = false;
@@ -419,6 +430,50 @@ $('png').onclick = () => {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes], { type: 'image/png' }));
   a.download = 'movie-ascii.png'; a.click();
 };
+let rec = null;
+const recCtx = c => c.getContext('2d');
+function startRec() {
+  if (kind !== 'video' || !src || !ready()) return;
+  if (!window.MediaRecorder) { $('status').textContent = 'This browser cannot record video.'; return; }
+  const mime = ['video/mp4;codecs=avc1,mp4a.40.2', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find(m => MediaRecorder.isTypeSupported(m));
+  if (!mime) { $('status').textContent = 'This browser cannot record video.'; return; }
+  track('record_video');
+  const canvas = document.createElement('canvas'); canvas.style.cssText = 'max-width:100%;max-height:100%';
+  rec = { canvas, mime, chunks: [], mr: null, save: true };
+  stage.appendChild(canvas); out.style.display = 'none'; hint.style.display = 'none';
+  $('recvid').textContent = 'Stop and save'; $('status').textContent = 'Recording… plays once from the start';
+  orig.muted = false; orig.currentTime = 0; orig.play().catch(() => {}); dirty = true; lastT = -1;
+}
+function drawRec(f, cols) {
+  const [bytes, w, h] = py.globals.get('render_img')(f.d, f.h, f.w, cols, $('mode').value, csName()).toJs();
+  const c = rec.canvas;
+  if (!rec.mr) {
+    c.width = w; c.height = h;
+    const st = c.captureStream(30);
+    try { (orig.captureStream || orig.mozCaptureStream).call(orig).getAudioTracks().forEach(t => st.addTrack(t)); } catch (e) {}
+    const mr = rec.mr = new MediaRecorder(st, { mimeType: rec.mime, videoBitsPerSecond: 4000000 });
+    const r = rec;
+    mr.ondataavailable = e => e.data.size && r.chunks.push(e.data);
+    mr.onstop = () => {
+      if (!r.save || !r.chunks.length) return;
+      const ext = r.mime.startsWith('video/mp4') ? 'mp4' : 'webm';
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(r.chunks, { type: r.mime.split(';')[0] }));
+      a.download = 'movie-ascii.' + ext; a.click();
+    };
+    mr.start(1000);
+  }
+  c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(bytes), w, h), 0, 0);
+}
+function stopRec(save = true) {
+  const r = rec; if (!r) return; rec = null;
+  r.save = save;
+  if (r.mr && r.mr.state !== 'inactive') r.mr.stop();
+  r.canvas.remove(); out.style.display = ''; dirty = true;
+  $('recvid').textContent = 'Record video';
+  if (save) $('status').textContent = 'Video saved';
+}
+orig.addEventListener('ended', () => rec && stopRec());
+$('recvid').onclick = () => rec ? stopRec() : startRec();
 let gifFile = null;
 $('gifsave').onclick = async () => {
   if (!gifFile || !ready()) return;
