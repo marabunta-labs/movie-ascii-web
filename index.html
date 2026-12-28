@@ -286,7 +286,7 @@ function stop() {
 // Animated GIFs: drawImage() only ever gives the first frame, so decode and time the frames ourselves
 let gifRun = null;
 async function playGif(f) {
-  const run = gifRun = { dead: false, dec: null };
+  const run = gifRun = { dead: false, dec: null, cv: null, idx: 0 };
   try {
     const dec = run.dec = new ImageDecoder({ data: await f.arrayBuffer(), type: 'image/gif' });
     await dec.tracks.ready; await dec.completed;
@@ -298,7 +298,8 @@ async function playGif(f) {
       if (run.dead) { image.close(); return; }
       if (first) { c.width = image.displayWidth; c.height = image.displayHeight; }
       x.drawImage(image, 0, 0); const d = Math.max(20, (image.duration || 100000) / 1000); image.close();
-      if (first) { first = false; src = c; begin(true); }
+      run.idx = i;
+      if (first) { first = false; run.cv = c; src = c; begin(true); }
       i = (i + 1) % n; setTimeout(step, d);
     };
     await step();
@@ -418,12 +419,25 @@ function grab(maxW) {
 function csName() { if ($('cs').value === '_custom') { py.globals.get('set_custom')($('custom').value); } return $('cs').value; }
 function ready() { return $('cs').value !== '_custom' || $('custom').value.length >= 2; }
 
+// GIF frames already rendered with the current options are kept (up to a memory cap), so later loops only paint them
+let gifCache = { key: '', map: new Map(), size: 0 };
+const GIF_CACHE_CHARS = 48e6;
 function drawOnce() {
   if (!src || !ready()) return;
-  const cols = +$('cols').value, f = grab(Math.max(160, Math.min(480, cols * 3)));
+  const cols = +$('cols').value, mode = $('mode').value, cs = csName();
+  const isGif = gifRun && src === gifRun.cv;
+  if (isGif) {
+    const key = [cols, mode, cs, $('custom').value].join('|');
+    if (gifCache.key !== key) gifCache = { key, map: new Map(), size: 0 };
+    const hit = gifCache.map.get(gifRun.idx);
+    if (hit) { out.innerHTML = hit.html; fit(cols, hit.w, hit.h); hint.style.display = 'none'; $('png').disabled = $('copy').disabled = false; return; }
+  }
+  const f = grab(Math.max(160, Math.min(480, cols * 3)));
   if (!f) return;
   if (rec) { drawRec(f, cols); return; }
-  out.innerHTML = py.globals.get('render')(f.d, f.h, f.w, cols, $('mode').value, csName());
+  const html = py.globals.get('render')(f.d, f.h, f.w, cols, mode, cs);
+  out.innerHTML = html;
+  if (isGif && gifCache.size + html.length <= GIF_CACHE_CHARS) { gifCache.map.set(gifRun.idx, { html, w: f.w, h: f.h }); gifCache.size += html.length; }
   fit(cols, f.w, f.h); hint.style.display = 'none';
   $('png').disabled = $('copy').disabled = false;
 }
@@ -440,10 +454,11 @@ function begin(animated) {
     if (!running) return;
     requestAnimationFrame(tick);
     if (exp) return;
-    const t = src instanceof HTMLVideoElement ? src.currentTime : -2;
+    const isGif = gifRun && src === gifRun.cv;
+    const t = isGif ? gifRun.idx : src instanceof HTMLVideoElement ? src.currentTime : -2;
     if (src instanceof HTMLVideoElement && src.readyState < 2) return;
     if (!animated && !dirty) return;
-    if (src instanceof HTMLVideoElement && !dirty && t === lastT) return;
+    if ((src instanceof HTMLVideoElement || isGif) && !dirty && t === lastT) return;
     lastT = t; dirty = false; drawOnce(); n++;
     const now = performance.now();
     if (now - t0 > 1000) { $('fps').textContent = animated ? Math.round(n * 1000 / (now - t0)) + ' fps' : ''; n = 0; t0 = now; }
