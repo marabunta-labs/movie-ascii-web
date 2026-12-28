@@ -35,7 +35,9 @@
   * { box-sizing: border-box; }
   body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
   .app { display:grid; grid-template-columns:300px 1fr; min-height:100vh; }
-  aside { background:var(--panel); border-right:1px solid var(--line); padding:18px; display:flex; flex-direction:column; gap:16px; }
+  aside { background:var(--panel); border-right:1px solid var(--line); padding:18px; display:flex; flex-direction:column; gap:16px; position:sticky; top:0; align-self:start; max-height:100vh; overflow-y:auto; }
+  #ytbox { aspect-ratio:16/9; width:100%; background:#000; border-radius:8px; overflow:hidden; display:none; flex:none; }
+  #ytbox iframe { width:100%; height:100%; border:0; display:block; }
   h1 { margin:0; font-size:18px; } h1 span { color:var(--acc); }
   .tag { color:var(--dim); font-size:12px; margin-top:2px; }
   label.f { display:block; font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--dim); margin-bottom:6px; }
@@ -69,7 +71,7 @@
   .about details { border:1px solid var(--line); border-radius:8px; padding:10px 14px; margin:8px 0; } .about summary { cursor:pointer; color:var(--fg); font-weight:700; }
   footer { max-width:880px; margin:0 auto; padding:8px 18px 40px; color:var(--dim); font-size:12px; }
   footer button { background:none; border:0; color:var(--acc); font:inherit; cursor:pointer; padding:0; text-decoration:underline; }
-  @media (max-width:760px){ .app{grid-template-columns:1fr} aside{border-right:0;border-bottom:1px solid var(--line)} }
+  @media (max-width:760px){ .app{grid-template-columns:1fr} aside{border-right:0;border-bottom:1px solid var(--line);position:static;max-height:none} }
 </style>
 <script src="https://cdn.jsdelivr.net/pyodide/v0.27.7/full/pyodide.js"></script>
 <script src="/consent-ga.js" defer data-ga-id="G-BW2TVT3YZ9" data-privacy="/privacy.html"></script>
@@ -89,6 +91,7 @@
     </div></div>
 
   <div id="srcbox"></div>
+  <div id="ytbox"><div id="ytplayer"></div></div>
 
   <div><label class="f" for="mode">Mode</label>
     <select id="mode"><option value="truecolor">truecolor — full RGB</option><option value="ascii-color">ascii-color — 8 ANSI colours</option><option value="bw">bw — black &amp; white</option></select></div>
@@ -133,8 +136,8 @@
   <p><code>pip install movie-ascii</code> and then <code>movie-ascii clip.mp4 -m truecolor -w 120</code>. Source code on <a href="https://github.com/marabunta-labs/movie-ascii" target="_blank" rel="noopener">GitHub</a>, package on <a href="https://pypi.org/project/movie-ascii/" target="_blank" rel="noopener">PyPI</a>.</p>
 
   <h2>Frequently asked questions</h2>
-  <details><summary>Are my files uploaded anywhere?</summary><p>No. Photos, GIFs, videos, the webcam and tab capture are processed on your own device. Only YouTube links go through a small server that fetches the video for you.</p></details>
-  <details><summary>Why does a YouTube video not load?</summary><p>YouTube blocks some requests that come from servers. When that happens, use the Tab capture option (open the video in another tab and share it) or install the command-line tool, which works from your own connection.</p></details>
+  <details><summary>Are my files uploaded anywhere?</summary><p>No. Photos, GIFs, videos, the webcam and tab capture are processed on your own device. YouTube videos play in YouTube's own embedded player and are captured from your screen, also on your device. Only if your browser cannot do that does the link go through a small server that fetches the video for you.</p></details>
+  <details><summary>Why does a YouTube video not load?</summary><p>In Chrome or Edge the video plays in an embedded YouTube player and you choose “This tab” to let the page read it. A few videos do not allow embedding. In other browsers the page falls back to a server that YouTube blocks for some videos; then use Tab capture or install the command-line tool, which works from your own connection.</p></details>
   <details><summary>Does it work on mobile?</summary><p>Yes for photos and GIFs. Video works too, but lower the number of columns if it looks choppy.</p></details>
   <details><summary>Is it free?</summary><p>Yes. The library is open source under the MIT licence.</p></details>
 </section>
@@ -146,7 +149,7 @@
 const $ = id => document.getElementById(id);
 const out = $('out'), stage = $('stage'), hint = $('hint'), orig = $('orig');
 let py, kind = 'image', src = null, running = false, dirty = true, lastT = -1;
-let stream = null, objUrl = null;
+let stream = null, objUrl = null, ytPlayer = null, ytApi = null;
 // Events only reach Google Analytics if the visitor accepted the cookie notice (see consent-ga.js).
 const track = name => { try { if (window.gtag && window.__gaLoaded) window.gtag('event', name); } catch (e) {} };
 
@@ -210,7 +213,7 @@ const HINTS = {
   video: 'Choose a <b>video</b> (MP4, WebM…). Press play on the small player to hear the sound.',
   cam: 'Press <b>Start webcam</b>. The video never leaves your device.',
   tab: 'Press <b>Capture tab</b> and pick a tab that is playing a video (YouTube or anything else).',
-  yt: 'Paste a <b>YouTube</b> link. It is fetched through a small relay (360p, with sound) and may not work for every video. If it fails, use <b>Tab capture</b> or the CLI.',
+  yt: 'Paste a <b>YouTube</b> link. In Chrome or Edge, choose <b>“This tab”</b> when asked: the video plays here and is converted live. Other browsers use a server relay that may not work for every video.',
 };
 function buildSrc() {
   const b = $('srcbox'); b.innerHTML = '';
@@ -246,6 +249,8 @@ function stop() {
   if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
   if (objUrl) { URL.revokeObjectURL(objUrl); objUrl = null; }
   orig.pause(); orig.removeAttribute('src'); orig.srcObject = null; orig.style.display = 'none';
+  if (ytPlayer && ytPlayer.destroy) { try { ytPlayer.destroy(); } catch (e) {} }
+  ytPlayer = null; $('ytbox').style.display = 'none'; $('ytbox').innerHTML = '<div id="ytplayer"></div>';
 }
 function loadFile(f) {
   stop(); objUrl = URL.createObjectURL(f); $('status').textContent = f.name;
@@ -261,20 +266,62 @@ function loadFile(f) {
   }
   $('cmd').textContent = cliCmd(f.name);
 }
-function startYt() {
+// YouTube. Main method: embed the official player and capture just that box of this very tab
+// (Region Capture, Chrome/Edge). The video loads in the visitor's browser, so there is no bot check.
+// Fallback: a small server relay (api/yt.js), which YouTube blocks for some videos.
+const CAN_CAPTURE = !!(window.CropTarget && navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
+const loadYtApi = () => (ytApi ||= new Promise(res => {
+  if (window.YT && window.YT.Player) return res(true);
+  const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api';
+  window.onYouTubeIframeAPIReady = () => res(true); s.onerror = () => res(false); document.head.appendChild(s);
+}));
+async function startYt() {
   const url = $('yturl').value, id = py.globals.get('yt_id')(url);
   if (!id) { $('status').textContent = 'That does not look like a YouTube link.'; return; }
-  stop(); $('status').textContent = 'Fetching from YouTube…';
+  stop(); $('cmd').textContent = cliCmd(url.trim());
+  if (!CAN_CAPTURE) return startYtRelay(id, 'This browser cannot capture part of a tab, using the server relay…');
+  $('status').textContent = 'Choose “This tab” in the browser prompt…';
+  const box = $('ytbox'); box.style.display = 'block';
+  let capture = null, failed = false, playedOk = false;
+  const fail = why => { if (failed) return; failed = true; track('yt_capture_fail'); if (capture) capture.getTracks().forEach(t => t.stop()); stop(); startYtRelay(id, why); };
+  try {
+    // getDisplayMedia needs the click's user activation, so it is requested first
+    const capP = navigator.mediaDevices.getDisplayMedia({ video: true, audio: false, preferCurrentTab: true, selfBrowserSurface: 'include' });
+    const target = await CropTarget.fromElement(box);
+    const apiOk = await loadYtApi();
+    if (!apiOk) throw new Error('YouTube player could not load');
+    capture = await capP;
+    if (failed) { capture.getTracks().forEach(t => t.stop()); return; }
+    const vt = capture.getVideoTracks()[0];
+    await vt.cropTo(target);   // fails if the visitor picked another tab or window
+    // The player is created once the capture is running: creating it while the prompt is open mis-sizes its video
+    ytPlayer = new YT.Player('ytplayer', {
+      host: 'https://www.youtube-nocookie.com', videoId: id, width: '100%', height: '100%',
+      playerVars: { autoplay: 1, playsinline: 1, rel: 0, modestbranding: 1 },
+      events: {
+        onReady: e => e.target.playVideo(),
+        onStateChange: e => { if (e.data === 1 && !playedOk) { playedOk = true; track('yt_capture_ok'); } },   // 1 = playing
+        onError: e => { if (e.data === 100) { stop(); $('status').textContent = 'That video is private or does not exist.'; } else fail(e.data === 101 || e.data === 150 || e.data === 153 ? 'This video cannot be embedded, using the server relay…' : 'The YouTube player could not play this video, using the server relay…'); },
+      },
+    });
+    stream = capture; orig.srcObject = new MediaStream([vt]); orig.muted = true; orig.controls = false; src = orig;
+    vt.onended = () => { running = false; $('status').textContent = 'Capture ended'; };
+    orig.onloadeddata = () => { orig.play(); $('status').textContent = 'youtube.com/watch?v=' + id; begin(true); };
+  } catch (e) {
+    fail(e && e.name === 'NotAllowedError' ? 'Capture cancelled, trying the server relay…' : 'Could not capture the player, trying the server relay…');
+  }
+}
+function startYtRelay(id, note) {
+  $('status').textContent = note;
   orig.src = '/api/yt?v=' + encodeURIComponent(id); orig.style.display = 'block'; orig.muted = false; orig.controls = true; src = orig;
-  orig.onloadeddata = () => { $('status').textContent = 'youtube.com/watch?v=' + id; track('yt_ok'); begin(true); };
+  orig.onloadeddata = () => { $('status').textContent = 'youtube.com/watch?v=' + id + ' (relay)'; track('yt_ok'); begin(true); };
   orig.onerror = async () => {
     src = null; running = false;
     let why = 'YouTube may be blocking it';
     try { const r = await fetch('/api/yt?v=' + encodeURIComponent(id), { headers: { Range: 'bytes=0-0' } }); if (!r.ok) why = (await r.json()).error || why; } catch (e) {}
-    track(/bot check/i.test(why) ? 'yt_blocked' : 'yt_error');
-    $('status').textContent = `Could not load this video: ${why}. Try “Tab capture” or the CLI.`;
+    track(/bot check|did not respond/i.test(why) ? 'yt_blocked' : 'yt_error');
+    $('status').textContent = `Could not load this video: ${why}. Try Chrome or Edge, “Tab capture” or the CLI.`;
   };
-  $('cmd').textContent = cliCmd(url.trim());
 }
 async function startCam() {
   try {
