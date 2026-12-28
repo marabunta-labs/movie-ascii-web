@@ -68,6 +68,6 @@ export default async function handler(req, res) {
     res.setHeader('Cache-Control', 'no-store');
     Readable.fromWeb(up.body).on('error', () => res.destroy()).pipe(res);
   } catch (e) {
-    if (!res.headersSent) fail(res, e.status || 502, String(e.message || e).slice(0, 200));
+    if (!res.headersSent) fail(res, e.status || 502, e.message === 'fetch failed' ? 'YouTube did not respond to this server (bot check)' : String(e.message || e).slice(0, 200));
   }
 }
