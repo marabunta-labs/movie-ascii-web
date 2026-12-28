@@ -1,0 +1,3 @@
+{
+  "functions": { "api/yt.js": { "maxDuration": 60 } }
+}

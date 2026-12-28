@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Video to ASCII art converter online | movie-ascii</title>
+<meta name="description" content="Turn photos, GIFs, videos, your webcam and YouTube links into ASCII art in your browser. Free, private and built on the open-source movie-ascii Python library.">
+<link rel="canonical" href="https://movie-ascii.vercel.app/">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="theme-color" content="#0a0a0a">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="movie-ascii">
+<meta property="og:title" content="Video to ASCII art converter online | movie-ascii">
+<meta property="og:description" content="Turn photos, GIFs, videos, your webcam and YouTube links into ASCII art in your browser. Free, private, open source.">
+<meta property="og:url" content="https://movie-ascii.vercel.app/">
+<meta property="og:image" content="https://movie-ascii.vercel.app/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A photo turned into colourful ASCII art next to the movie-ascii logo">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Video to ASCII art converter online | movie-ascii">
+<meta name="twitter:description" content="Photos, GIFs, videos, webcam and YouTube to ASCII art, right in your browser.">
+<meta name="twitter:image" content="https://movie-ascii.vercel.app/og-image.png">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"WebApplication","name":"movie-ascii","url":"https://movie-ascii.vercel.app/",
+ "description":"Online converter that turns photos, GIFs, videos, webcam and YouTube links into ASCII art, running in the browser on the open-source movie-ascii Python library.",
+ "applicationCategory":"MultimediaApplication","operatingSystem":"Any","browserRequirements":"Requires JavaScript and WebAssembly",
+ "offers":{"@type":"Offer","price":"0","priceCurrency":"EUR"},"isAccessibleForFree":true,
+ "creator":{"@type":"Organization","name":"Marabunta Labs","url":"https://marabunta-labs.vercel.app/"},
+ "sameAs":["https://github.com/marabunta-labs/movie-ascii","https://pypi.org/project/movie-ascii/"]}
+</script>
+<style>
+  :root { --bg:#0a0a0a; --panel:#111113; --line:#27272a; --fg:#e4e4e7; --dim:#8b8b93; --acc:#4ade80; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+  .app { display:grid; grid-template-columns:300px 1fr; min-height:100vh; }
+  aside { background:var(--panel); border-right:1px solid var(--line); padding:18px; display:flex; flex-direction:column; gap:16px; }
+  h1 { margin:0; font-size:18px; } h1 span { color:var(--acc); }
+  .tag { color:var(--dim); font-size:12px; margin-top:2px; }
+  label.f { display:block; font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--dim); margin-bottom:6px; }
+  select, input[type=text] { width:100%; background:#18181b; color:var(--fg); border:1px solid var(--line); border-radius:6px; padding:8px; font:inherit; }
+  input[type=range] { width:100%; accent-color:var(--acc); }
+  .tabs { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
+  .tabs button, .btn { background:#18181b; color:var(--fg); border:1px solid var(--line); border-radius:6px; padding:8px 6px; font:inherit; cursor:pointer; }
+  .tabs button:hover, .btn:hover { border-color:var(--acc); }
+  .tabs button.on { background:var(--acc); color:#04210f; border-color:var(--acc); font-weight:700; }
+  .btn:disabled { opacity:.4; cursor:default; border-color:var(--line); }
+  .row { display:flex; gap:6px; } .row > * { flex:1; }
+  .cli { background:#000; border:1px solid var(--line); border-radius:6px; padding:10px; font-size:12px; word-break:break-all; color:var(--acc); }
+  .cli small { display:block; color:var(--dim); margin-bottom:4px; }
+  a { color:var(--acc); }
+  main { padding:18px; display:flex; flex-direction:column; gap:12px; min-width:0; }
+  #stage { flex:1; min-height:360px; background:#000; border:1px solid var(--line); border-radius:10px; display:flex; align-items:center; justify-content:center; overflow:hidden; position:relative; }
+  #out { margin:0; white-space:pre; color:#ddd; font-family:'JetBrains Mono','Fira Code',Menlo,Consolas,monospace; letter-spacing:0; }
+  #hint { position:absolute; color:var(--dim); text-align:center; padding:20px; max-width:420px; }
+  #hint b { color:var(--fg); }
+  #bar { display:flex; gap:12px; align-items:center; color:var(--dim); font-size:12px; flex-wrap:wrap; }
+  #orig { max-height:160px; max-width:100%; border-radius:6px; display:none; }
+  #status { color:var(--acc); } #fps { margin-left:auto; }
+  #boot { position:fixed; inset:0; background:var(--bg); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; z-index:9; }
+  #boot small { color:var(--dim); max-width:360px; text-align:center; }
+  .spin { width:28px; height:28px; border:3px solid var(--line); border-top-color:var(--acc); border-radius:50%; animation:s 0.8s linear infinite; }
+  @keyframes s { to { transform:rotate(360deg); } }
+  .mir { display:flex; align-items:center; gap:6px; color:var(--dim); font-size:12px; }
+  .about { max-width:880px; margin:0 auto; padding:36px 18px 24px; color:#c9c9d0; line-height:1.65; border-top:1px solid var(--line); }
+  .about h2 { font-size:17px; color:var(--acc); margin:28px 0 8px; } .about h2:first-child { margin-top:0; }
+  .about p, .about li { font-size:14px; } .about ul { padding-left:20px; } .about code { background:#18181b; padding:1px 6px; border-radius:4px; color:var(--fg); }
+  .about details { border:1px solid var(--line); border-radius:8px; padding:10px 14px; margin:8px 0; } .about summary { cursor:pointer; color:var(--fg); font-weight:700; }
+  footer { max-width:880px; margin:0 auto; padding:8px 18px 40px; color:var(--dim); font-size:12px; }
+  footer button { background:none; border:0; color:var(--acc); font:inherit; cursor:pointer; padding:0; text-decoration:underline; }
+  @media (max-width:760px){ .app{grid-template-columns:1fr} aside{border-right:0;border-bottom:1px solid var(--line)} }
+</style>
+<script src="https://cdn.jsdelivr.net/pyodide/v0.27.7/full/pyodide.js"></script>
+<script src="/consent-ga.js" defer data-ga-id="G-BW2TVT3YZ9" data-privacy="/privacy.html"></script>
+</head>
+<body>
+<div id="boot"><div class="spin"></div><div id="bootmsg">Starting Python in your browser…</div>
+  <small>The real <b>movie-ascii</b> library runs locally on your device. Nothing you load is uploaded anywhere. First visit takes a few seconds.</small></div>
+
+<div class="app">
+<aside>
+  <div><h1>🎬 movie-<span>ascii</span></h1><div class="tag">ASCII art from photos, GIFs, video and webcam</div></div>
+
+  <div><label class="f">Source</label>
+    <div class="tabs" id="tabs">
+      <button data-k="image" class="on">Photo</button><button data-k="gif">GIF</button><button data-k="video">Video</button>
+      <button data-k="cam">Webcam</button><button data-k="yt">YouTube</button><button data-k="tab">Tab capture</button>
+    </div></div>
+
+  <div id="srcbox"></div>
+
+  <div><label class="f" for="mode">Mode</label>
+    <select id="mode"><option value="truecolor">truecolor — full RGB</option><option value="ascii-color">ascii-color — 8 ANSI colours</option><option value="bw">bw — black &amp; white</option></select></div>
+
+  <div><label class="f" for="cs">Charset</label><select id="cs"></select>
+    <input type="text" id="custom" placeholder="dark → light, min 2 chars" value=" .:░▒▓█" style="display:none;margin-top:6px"></div>
+
+  <div><label class="f">Columns: <span id="colsv">80</span></label><input type="range" id="cols" min="30" max="200" step="2" value="80"></div>
+
+  <div class="row"><button class="btn" id="png" disabled>Save PNG</button><button class="btn" id="copy" disabled>Copy text</button></div>
+
+  <div class="cli"><small>Same result in your terminal:</small><span id="cmd"></span></div>
+  <div class="cli" style="color:var(--fg)"><small>Install</small>pip install movie-ascii</div>
+  <div style="font-size:12px"><a href="https://github.com/marabunta-labs/movie-ascii" target="_blank" rel="noopener">GitHub ↗</a> · <a href="https://pypi.org/project/movie-ascii/" target="_blank" rel="noopener">PyPI ↗</a></div>
+</aside>
+
+<main>
+  <div id="stage"><pre id="out"></pre><div id="hint"></div></div>
+  <div id="bar"><span id="status"></span><label class="mir" id="mirw" style="display:none"><input type="checkbox" id="mir" checked> mirror</label><span id="fps"></span></div>
+  <video id="orig" controls playsinline></video>
+</main>
+</div>
+
+<noscript><p style="padding:18px;text-align:center">movie-ascii needs JavaScript and WebAssembly to run in your browser.</p></noscript>
+
+<section class="about" id="about">
+  <h2>What is movie-ascii?</h2>
+  <p>movie-ascii is a free, open-source Python library that turns videos, GIFs and images into ASCII art. This page runs the very same library inside your browser through WebAssembly, so you can try it without installing anything.</p>
+
+  <h2>What you can convert</h2>
+  <ul>
+    <li><b>Photos</b> (JPG, PNG, WebP) and <b>animated GIFs</b></li>
+    <li><b>Videos</b> (MP4, WebM…) played in real time, with sound</li>
+    <li><b>Your webcam</b>, live</li>
+    <li><b>YouTube links</b> (360p) and <b>any browser tab</b> you choose to capture</li>
+  </ul>
+
+  <h2>Options</h2>
+  <p>Three render modes (truecolor, 8 ANSI colours and black &amp; white), several built-in character sets or your own, from 30 to 200 columns, PNG export and copy as plain text.</p>
+
+  <h2>Use it from your terminal</h2>
+  <p><code>pip install movie-ascii</code> and then <code>movie-ascii clip.mp4 -m truecolor -w 120</code>. Source code on <a href="https://github.com/marabunta-labs/movie-ascii" target="_blank" rel="noopener">GitHub</a>, package on <a href="https://pypi.org/project/movie-ascii/" target="_blank" rel="noopener">PyPI</a>.</p>
+
+  <h2>Frequently asked questions</h2>
+  <details><summary>Are my files uploaded anywhere?</summary><p>No. Photos, GIFs, videos, the webcam and tab capture are processed on your own device. Only YouTube links go through a small server that fetches the video for you.</p></details>
+  <details><summary>Why does a YouTube video not load?</summary><p>YouTube blocks some requests that come from servers. When that happens, use the Tab capture option (open the video in another tab and share it) or install the command-line tool, which works from your own connection.</p></details>
+  <details><summary>Does it work on mobile?</summary><p>Yes for photos and GIFs. Video works too, but lower the number of columns if it looks choppy.</p></details>
+  <details><summary>Is it free?</summary><p>Yes. The library is open source under the MIT licence.</p></details>
+</section>
+
+<footer>Made by <a href="https://marabunta-labs.vercel.app/">Marabunta Labs</a> · <a href="/privacy.html">Privacy and cookies</a> · <button type="button" onclick="window.openCookieSettings &amp;&amp; window.openCookieSettings()">Manage cookies</button></footer>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const out = $('out'), stage = $('stage'), hint = $('hint'), orig = $('orig');
+let py, kind = 'image', src = null, running = false, dirty = true, lastT = -1;
+let stream = null, objUrl = null;
+// Events only reach Google Analytics if the visitor accepted the cookie notice (see consent-ga.js).
+const track = name => { try { if (window.gtag && window.__gaLoaded) window.gtag('event', name); } catch (e) {} };
+
+/* ------------------------------------------------------------------ boot */
+(async () => {
+  try {
+    py = await loadPyodide();
+    await py.loadPackage(['numpy', 'opencv-python', 'pillow', 'micropip']);
+    $('bootmsg').textContent = 'Installing movie-ascii…';
+    // The library is installed unmodified from PyPI. The modules below are only
+    // used by its terminal CLI (keyboard, audio player, YouTube) and are stubbed.
+    await py.runPythonAsync(`
+import sys, types
+for name in ["termios", "tty", "ffpyplayer", "ffpyplayer.player", "ffpyplayer.tools", "yt_dlp", "youtube_transcript_api"]:
+    sys.modules.setdefault(name, types.ModuleType(name))
+sys.modules["ffpyplayer.player"].MediaPlayer = object
+sys.modules["ffpyplayer.tools"].set_loglevel = lambda *a, **k: None
+sys.modules["youtube_transcript_api"].YouTubeTranscriptApi = object
+import micropip
+await micropip.install("movie-ascii==0.1.1", deps=False)
+import json, io, numpy as np, cv2
+import movie_ascii.main as M
+
+def _bgr(buf, h, w):
+    rgba = np.frombuffer(buf.to_py(), dtype=np.uint8).reshape(h, w, 4)
+    return np.ascontiguousarray(rgba[:, :, [2, 1, 0]])
+
+def render(buf, h, w, cols, mode, cs):
+    return M.pixels_to_html(M.resize_image(_bgr(buf, h, w), cols), mode, cs)
+
+def plain(buf, h, w, cols, cs):
+    return M.pixels_to_text(M.resize_image(_bgr(buf, h, w), cols), "bw", cs)
+
+def export_png(buf, h, w, cols, mode, cs):
+    cv2.imwrite("/tmp/frame.png", _bgr(buf, h, w))
+    M.export_to_file("/tmp/frame.png", cols, mode, cs, "/tmp/out.png")
+
+def yt_id(url):
+    return M.get_youtube_id(url.strip())
+
+def set_custom(chars):
+    M.CHARSETS["_custom"] = chars
+
+def charsets():
+    return json.dumps(list(M.CHARSETS.keys()))
+`);
+    const names = JSON.parse(py.runPython('charsets()'));
+    $('cs').innerHTML = names.map(n => `<option>${n}</option>`).join('') + '<option value="_custom">custom…</option>';
+    $('boot').remove();
+    buildSrc(); update();
+  } catch (e) {
+    $('boot').innerHTML = `<div style="color:#f87171">Could not start: ${e.message}</div>`;
+    console.error(e);
+  }
+})();
+
+/* ---------------------------------------------------------------- sources */
+const HINTS = {
+  image: 'Drop a <b>photo</b> here or choose a file.',
+  gif: 'Choose an animated <b>GIF</b>.',
+  video: 'Choose a <b>video</b> (MP4, WebM…). Press play on the small player to hear the sound.',
+  cam: 'Press <b>Start webcam</b>. The video never leaves your device.',
+  tab: 'Press <b>Capture tab</b> and pick a tab that is playing a video (YouTube or anything else).',
+  yt: 'Paste a <b>YouTube</b> link. It is fetched through a small relay (360p, with sound) and may not work for every video. If it fails, use <b>Tab capture</b> or the CLI.',
+};
+function buildSrc() {
+  const b = $('srcbox'); b.innerHTML = '';
+  if (kind === 'cam' || kind === 'tab') {
+    b.innerHTML = `<button class="btn" id="go" style="width:100%">${kind === 'cam' ? 'Start webcam' : 'Capture tab'}</button>`;
+    $('go').onclick = kind === 'cam' ? startCam : startTab;
+  } else if (kind === 'yt') {
+    b.innerHTML = `<label class="f">YouTube URL</label><input type="text" id="yturl" placeholder="https://youtu.be/dQw4w9WgXcQ"><button class="btn" id="go" style="width:100%;margin-top:6px">Play as ASCII</button>`;
+    $('go').onclick = startYt;
+    $('yturl').addEventListener('keydown', e => { if (e.key === 'Enter') startYt(); });
+  } else {
+    const acc = { image: 'image/*', gif: 'image/gif', video: 'video/*' }[kind];
+    b.innerHTML = `<label class="f">File</label><input type="file" id="file" accept="${acc}" style="width:100%;color:var(--dim)">`;
+    $('file').onchange = e => e.target.files[0] && loadFile(e.target.files[0]);
+  }
+  hint.innerHTML = HINTS[kind]; hint.style.display = '';
+  $('mirw').style.display = kind === 'cam' ? '' : 'none';
+}
+$('tabs').onclick = e => {
+  const k = e.target.dataset.k; if (!k) return;
+  stop(); kind = k;
+  document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === e.target));
+  buildSrc(); out.innerHTML = ''; $('status').textContent = ''; $('fps').textContent = '';
+  $('png').disabled = $('copy').disabled = true; update();
+};
+['dragover', 'drop'].forEach(ev => stage.addEventListener(ev, e => {
+  e.preventDefault();
+  if (ev === 'drop' && e.dataTransfer.files[0] && (kind === 'image' || kind === 'gif' || kind === 'video')) loadFile(e.dataTransfer.files[0]);
+}));
+
+function stop() {
+  running = false; src = null;
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  if (objUrl) { URL.revokeObjectURL(objUrl); objUrl = null; }
+  orig.pause(); orig.removeAttribute('src'); orig.srcObject = null; orig.style.display = 'none';
+}
+function loadFile(f) {
+  stop(); objUrl = URL.createObjectURL(f); $('status').textContent = f.name;
+  if (kind === 'video') {
+    orig.src = objUrl; orig.style.display = 'block'; orig.muted = false; orig.controls = true; src = orig;
+    orig.onloadeddata = () => begin(true);
+    orig.onerror = () => { $('status').textContent = 'This browser cannot decode that video.'; };
+  } else {
+    const im = new Image();
+    im.onload = () => { src = im; begin(kind === 'gif'); };
+    im.onerror = () => { $('status').textContent = 'Could not read that image.'; };
+    im.src = objUrl; src = null;
+  }
+  $('cmd').textContent = cliCmd(f.name);
+}
+function startYt() {
+  const url = $('yturl').value, id = py.globals.get('yt_id')(url);
+  if (!id) { $('status').textContent = 'That does not look like a YouTube link.'; return; }
+  stop(); $('status').textContent = 'Fetching from YouTube…';
+  orig.src = '/api/yt?v=' + encodeURIComponent(id); orig.style.display = 'block'; orig.muted = false; orig.controls = true; src = orig;
+  orig.onloadeddata = () => { $('status').textContent = 'youtube.com/watch?v=' + id; track('yt_ok'); begin(true); };
+  orig.onerror = async () => {
+    src = null; running = false;
+    let why = 'YouTube may be blocking it';
+    try { const r = await fetch('/api/yt?v=' + encodeURIComponent(id), { headers: { Range: 'bytes=0-0' } }); if (!r.ok) why = (await r.json()).error || why; } catch (e) {}
+    track(/bot check/i.test(why) ? 'yt_blocked' : 'yt_error');
+    $('status').textContent = `Could not load this video: ${why}. Try “Tab capture” or the CLI.`;
+  };
+  $('cmd').textContent = cliCmd(url.trim());
+}
+async function startCam() {
+  try {
+    stop(); stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 }, audio: false });
+    attachStream('webcam');
+  } catch (e) { $('status').textContent = 'Webcam unavailable: ' + e.message; }
+}
+async function startTab() {
+  try {
+    stop(); stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false, preferCurrentTab: false });
+    stream.getVideoTracks()[0].onended = () => { running = false; $('status').textContent = 'Capture ended'; };
+    attachStream('captured tab');
+  } catch (e) { $('status').textContent = 'Capture cancelled: ' + e.message; }
+}
+function attachStream(label) {
+  orig.srcObject = stream; orig.muted = true; orig.controls = false; src = orig;
+  orig.onloadeddata = () => { orig.play(); begin(true); };
+  $('status').textContent = label; $('cmd').textContent = cliCmd(kind === 'cam' ? '<video-file>' : '<youtube-url>');
+}
+function cliCmd(name) {
+  const cs = $('cs').value === '_custom' ? JSON.stringify($('custom').value) : $('cs').value;
+  return `movie-ascii ${name} -m ${$('mode').value} -c ${cs} -w ${$('cols').value}`;
+}
+
+/* ------------------------------------------------------------- render loop */
+const cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true });
+function dims() {
+  return src instanceof HTMLVideoElement ? [src.videoWidth, src.videoHeight] : [src.naturalWidth, src.naturalHeight];
+}
+function grab(maxW) {
+  const [w, h] = dims(); if (!w || !h) return null;
+  const cw = Math.min(w, maxW), ch = Math.max(1, Math.round(cw * h / w));
+  cv.width = cw; cv.height = ch; cx.imageSmoothingQuality = 'high';
+  if (kind === 'cam' && $('mir').checked) { cx.save(); cx.translate(cw, 0); cx.scale(-1, 1); cx.drawImage(src, 0, 0, cw, ch); cx.restore(); }
+  else cx.drawImage(src, 0, 0, cw, ch);
+  return { d: cx.getImageData(0, 0, cw, ch).data, w: cw, h: ch };
+}
+function csName() { if ($('cs').value === '_custom') { py.globals.get('set_custom')($('custom').value); } return $('cs').value; }
+function ready() { return $('cs').value !== '_custom' || $('custom').value.length >= 2; }
+
+function drawOnce() {
+  if (!src || !ready()) return;
+  const cols = +$('cols').value, f = grab(Math.max(160, Math.min(480, cols * 3)));
+  if (!f) return;
+  out.innerHTML = py.globals.get('render')(f.d, f.h, f.w, cols, $('mode').value, csName());
+  fit(cols, f.w, f.h); hint.style.display = 'none';
+  $('png').disabled = $('copy').disabled = false;
+}
+function fit(cols, w, h) {
+  const rows = Math.max(1, Math.floor(cols * (h / w) * 0.5));
+  const fs = Math.min((stage.clientWidth - 24) / (cols * 0.6), (stage.clientHeight - 24) / (rows * 1.2));
+  out.style.fontSize = Math.max(3, fs) + 'px'; out.style.lineHeight = '1.2';
+}
+function begin(animated) {
+  track('play_' + kind);
+  running = true; dirty = true; lastT = -1; if (src instanceof HTMLVideoElement && (kind === 'video' || kind === 'yt')) src.play().catch(() => {});
+  let n = 0, t0 = performance.now();
+  const tick = () => {
+    if (!running) return;
+    requestAnimationFrame(tick);
+    const t = src instanceof HTMLVideoElement ? src.currentTime : -2;
+    if (src instanceof HTMLVideoElement && src.readyState < 2) return;
+    if (!animated && !dirty) return;
+    if (src instanceof HTMLVideoElement && !dirty && t === lastT) return;
+    lastT = t; dirty = false; drawOnce(); n++;
+    const now = performance.now();
+    if (now - t0 > 1000) { $('fps').textContent = animated ? Math.round(n * 1000 / (now - t0)) + ' fps' : ''; n = 0; t0 = now; }
+  };
+  requestAnimationFrame(tick);
+}
+function update() {
+  $('colsv').textContent = $('cols').value; $('custom').style.display = $('cs').value === '_custom' ? '' : 'none';
+  $('cmd').textContent = $('cmd').textContent ? cliCmd($('cmd').textContent.split(' ')[1]) : cliCmd('<file>');
+  dirty = true; if (src && !running) { running = true; begin(false); }
+}
+['mode', 'cs', 'custom', 'cols', 'mir'].forEach(id => $(id).addEventListener('input', update));
+window.addEventListener('resize', () => { dirty = true; });
+
+/* ------------------------------------------------------------------ export */
+$('png').onclick = () => {
+  const f = grab(1280); if (!f || !ready()) return;
+  track('export_png');
+  py.globals.get('export_png')(f.d, f.h, f.w, +$('cols').value, $('mode').value, csName());
+  const bytes = py.FS.readFile('/tmp/out.png');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes], { type: 'image/png' }));
+  a.download = 'movie-ascii.png'; a.click();
+};
+$('copy').onclick = async () => {
+  const f = grab(480); if (!f || !ready()) return;
+  track('copy_text');
+  await navigator.clipboard.writeText(py.globals.get('plain')(f.d, f.h, f.w, +$('cols').value, csName()));
+  const b = $('copy'); b.textContent = 'Copied ✓'; setTimeout(() => b.textContent = 'Copy text', 1200);
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+# movie-ascii
+
+> Free online converter that turns photos, GIFs, videos, webcam and YouTube links into ASCII art, running in your browser on the open-source movie-ascii Python library. Files are processed on your device and never uploaded.
+
+## Pages
+- [movie-ascii: video to ASCII art converter online](https://movie-ascii.vercel.app/): Try photos, GIFs, videos, webcam, YouTube links and tab capture. Choose render mode, charset and columns; export PNG or copy the text.
+
+## Code
+- [movie-ascii on GitHub](https://github.com/marabunta-labs/movie-ascii): the Python library and command-line tool (MIT).
+- [movie-ascii on PyPI](https://pypi.org/project/movie-ascii/): `pip install movie-ascii`.
+
+## About
+- [Marabunta Labs](https://marabunta-labs.vercel.app/): the lab that builds movie-ascii and other free tools.
+
+## Optional
+- [Privacy and cookie policy](https://movie-ascii.vercel.app/privacy.html): files are processed in your browser; Google Analytics 4 runs only if you accept it.
