@@ -36,7 +36,8 @@
   body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
   .app { display:grid; grid-template-columns:300px 1fr; min-height:100vh; }
   aside { background:var(--panel); border-right:1px solid var(--line); padding:18px; display:flex; flex-direction:column; gap:16px; position:sticky; top:0; align-self:start; max-height:100vh; overflow-y:auto; }
-  #ytbox { aspect-ratio:16/9; width:100%; background:#000; border-radius:8px; overflow:hidden; display:none; flex:none; }
+  /* Region Capture freezes while the box is off screen, so it always stays in view: sticky in the sidebar, floating when the layout is one column */
+  #ytbox { aspect-ratio:16/9; width:100%; background:#000; border-radius:8px; overflow:hidden; display:none; flex:none; position:sticky; top:0; z-index:3; }
   #ytbox iframe { width:100%; height:100%; border:0; display:block; }
   h1 { margin:0; font-size:18px; } h1 span { color:var(--acc); }
   .tag { color:var(--dim); font-size:12px; margin-top:2px; }
@@ -71,7 +72,7 @@
   .about details { border:1px solid var(--line); border-radius:8px; padding:10px 14px; margin:8px 0; } .about summary { cursor:pointer; color:var(--fg); font-weight:700; }
   footer { max-width:880px; margin:0 auto; padding:8px 18px 40px; color:var(--dim); font-size:12px; }
   footer button { background:none; border:0; color:var(--acc); font:inherit; cursor:pointer; padding:0; text-decoration:underline; }
-  @media (max-width:760px){ .app{grid-template-columns:1fr} aside{border-right:0;border-bottom:1px solid var(--line);position:static;max-height:none} }
+  @media (max-width:760px){ .app{grid-template-columns:1fr} aside{border-right:0;border-bottom:1px solid var(--line);position:static;max-height:none} #ytbox{position:fixed;top:8px;right:8px;width:min(44vw,240px);z-index:20;border:1px solid var(--line);box-shadow:0 4px 16px rgba(0,0,0,.6)} }
 </style>
 <script src="https://cdn.jsdelivr.net/pyodide/v0.27.7/full/pyodide.js"></script>
 <script src="/consent-ga.js" defer data-ga-id="G-BW2TVT3YZ9" data-privacy="/privacy.html"></script>
@@ -87,7 +88,7 @@
   <div><label class="f">Source</label>
     <div class="tabs" id="tabs">
       <button data-k="image" class="on">Photo</button><button data-k="gif">GIF</button><button data-k="video">Video</button>
-      <button data-k="cam">Webcam</button><button data-k="yt">YouTube</button><button data-k="tab">Tab capture</button>
+      <button data-k="cam">Webcam</button><button data-k="yt">YouTube</button>
     </div></div>
 
   <div id="srcbox"></div>
@@ -126,7 +127,7 @@
     <li><b>Photos</b> (JPG, PNG, WebP) and <b>animated GIFs</b></li>
     <li><b>Videos</b> (MP4, WebM…) played in real time, with sound</li>
     <li><b>Your webcam</b>, live</li>
-    <li><b>YouTube links</b> (360p) and <b>any browser tab</b> you choose to capture</li>
+    <li><b>YouTube links</b>, played in YouTube's own player</li>
   </ul>
 
   <h2>Options</h2>
@@ -136,8 +137,8 @@
   <p><code>pip install movie-ascii</code> and then <code>movie-ascii clip.mp4 -m truecolor -w 120</code>. Source code on <a href="https://github.com/marabunta-labs/movie-ascii" target="_blank" rel="noopener">GitHub</a>, package on <a href="https://pypi.org/project/movie-ascii/" target="_blank" rel="noopener">PyPI</a>.</p>
 
   <h2>Frequently asked questions</h2>
-  <details><summary>Are my files uploaded anywhere?</summary><p>No. Photos, GIFs, videos, the webcam and tab capture are processed on your own device. YouTube videos play in YouTube's own embedded player and are captured from your screen, also on your device. Only if your browser cannot do that does the link go through a small server that fetches the video for you.</p></details>
-  <details><summary>Why does a YouTube video not load?</summary><p>In Chrome or Edge the video plays in an embedded YouTube player and you choose “This tab” to let the page read it. A few videos do not allow embedding. In other browsers the page falls back to a server that YouTube blocks for some videos; then use Tab capture or install the command-line tool, which works from your own connection.</p></details>
+  <details><summary>Are my files uploaded anywhere?</summary><p>No. Photos, GIFs, videos and the webcam are processed on your own device. YouTube videos play in YouTube's own embedded player and are captured from your screen, also on your device. Only if your browser cannot do that does the link go through a small server that fetches the video for you.</p></details>
+  <details><summary>Why does a YouTube video not load?</summary><p>In Chrome or Edge the video plays in an embedded YouTube player and you choose “This tab” to let the page read it. A few videos do not allow embedding. In other browsers the page falls back to a server that YouTube blocks for some videos; then try Chrome or Edge, or install the command-line tool, which works from your own connection.</p></details>
   <details><summary>Does it work on mobile?</summary><p>Yes for photos and GIFs. Video works too, but lower the number of columns if it looks choppy.</p></details>
   <details><summary>Is it free?</summary><p>Yes. The library is open source under the MIT licence.</p></details>
 </section>
@@ -212,14 +213,13 @@ const HINTS = {
   gif: 'Choose an animated <b>GIF</b>.',
   video: 'Choose a <b>video</b> (MP4, WebM…). Press play on the small player to hear the sound.',
   cam: 'Press <b>Start webcam</b>. The video never leaves your device.',
-  tab: 'Press <b>Capture tab</b> and pick a tab that is playing a video (YouTube or anything else).',
   yt: 'Paste a <b>YouTube</b> link. In Chrome or Edge, choose <b>“This tab”</b> when asked: the video plays here and is converted live. Other browsers use a server relay that may not work for every video.',
 };
 function buildSrc() {
   const b = $('srcbox'); b.innerHTML = '';
-  if (kind === 'cam' || kind === 'tab') {
-    b.innerHTML = `<button class="btn" id="go" style="width:100%">${kind === 'cam' ? 'Start webcam' : 'Capture tab'}</button>`;
-    $('go').onclick = kind === 'cam' ? startCam : startTab;
+  if (kind === 'cam') {
+    b.innerHTML = '<button class="btn" id="go" style="width:100%">Start webcam</button>';
+    $('go').onclick = startCam;
   } else if (kind === 'yt') {
     b.innerHTML = `<label class="f">YouTube URL</label><input type="text" id="yturl" placeholder="https://youtu.be/dQw4w9WgXcQ"><button class="btn" id="go" style="width:100%;margin-top:6px">Play as ASCII</button>`;
     $('go').onclick = startYt;
@@ -320,7 +320,7 @@ function startYtRelay(id, note) {
     let why = 'YouTube may be blocking it';
     try { const r = await fetch('/api/yt?v=' + encodeURIComponent(id), { headers: { Range: 'bytes=0-0' } }); if (!r.ok) why = (await r.json()).error || why; } catch (e) {}
     track(/bot check|did not respond/i.test(why) ? 'yt_blocked' : 'yt_error');
-    $('status').textContent = `Could not load this video: ${why}. Try Chrome or Edge, “Tab capture” or the CLI.`;
+    $('status').textContent = `Could not load this video: ${why}. Try Chrome or Edge, or the CLI.`;
   };
 }
 async function startCam() {
@@ -329,17 +329,10 @@ async function startCam() {
     attachStream('webcam');
   } catch (e) { $('status').textContent = 'Webcam unavailable: ' + e.message; }
 }
-async function startTab() {
-  try {
-    stop(); stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false, preferCurrentTab: false });
-    stream.getVideoTracks()[0].onended = () => { running = false; $('status').textContent = 'Capture ended'; };
-    attachStream('captured tab');
-  } catch (e) { $('status').textContent = 'Capture cancelled: ' + e.message; }
-}
 function attachStream(label) {
   orig.srcObject = stream; orig.muted = true; orig.controls = false; src = orig;
   orig.onloadeddata = () => { orig.play(); begin(true); };
-  $('status').textContent = label; $('cmd').textContent = cliCmd(kind === 'cam' ? '<video-file>' : '<youtube-url>');
+  $('status').textContent = label; $('cmd').textContent = cliCmd('<video-file>');
 }
 function cliCmd(name) {
   const cs = $('cs').value === '_custom' ? JSON.stringify($('custom').value) : $('cs').value;
