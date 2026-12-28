@@ -37,7 +37,8 @@
   .app { display:grid; grid-template-columns:300px 1fr; min-height:100vh; }
   aside { background:var(--panel); border-right:1px solid var(--line); padding:18px; display:flex; flex-direction:column; gap:16px; position:sticky; top:0; align-self:start; max-height:100vh; overflow-y:auto; }
   /* Region Capture freezes while the box is off screen, so it always stays in view: sticky in the sidebar, floating when the layout is one column */
-  #ytbox { aspect-ratio:16/9; width:100%; background:#000; border-radius:8px; overflow:hidden; display:none; flex:none; position:sticky; top:0; z-index:3; }
+  #ytbox, #pvbox { aspect-ratio:16/9; width:100%; background:#000; border-radius:8px; overflow:hidden; display:none; flex:none; position:sticky; top:0; z-index:3; }
+  #pvbox video, #pvbox img { width:100%; height:100%; object-fit:contain; display:none; }
   #ytbox iframe { width:100%; height:100%; border:0; display:block; }
   h1 { margin:0; font-size:18px; } h1 span { color:var(--acc); }
   .tag { color:var(--dim); font-size:12px; margin-top:2px; }
@@ -59,7 +60,6 @@
   #hint { position:absolute; color:var(--dim); text-align:center; padding:20px; max-width:420px; }
   #hint b { color:var(--fg); }
   #bar { display:flex; gap:12px; align-items:center; color:var(--dim); font-size:12px; flex-wrap:wrap; }
-  #orig { max-height:160px; max-width:100%; border-radius:6px; display:none; }
   #status { color:var(--acc); } #fps { margin-left:auto; }
   #boot { position:fixed; inset:0; background:var(--bg); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; z-index:9; }
   #boot small { color:var(--dim); max-width:360px; text-align:center; }
@@ -72,7 +72,7 @@
   .about details { border:1px solid var(--line); border-radius:8px; padding:10px 14px; margin:8px 0; } .about summary { cursor:pointer; color:var(--fg); font-weight:700; }
   footer { max-width:880px; margin:0 auto; padding:8px 18px 40px; color:var(--dim); font-size:12px; }
   footer button { background:none; border:0; color:var(--acc); font:inherit; cursor:pointer; padding:0; text-decoration:underline; }
-  @media (max-width:760px){ .app{grid-template-columns:1fr} aside{border-right:0;border-bottom:1px solid var(--line);position:static;max-height:none} #ytbox{position:fixed;top:8px;right:8px;width:min(44vw,240px);z-index:20;border:1px solid var(--line);box-shadow:0 4px 16px rgba(0,0,0,.6)} }
+  @media (max-width:760px){ .app{grid-template-columns:1fr} aside{border-right:0;border-bottom:1px solid var(--line);position:static;max-height:none} #ytbox,#pvbox{position:fixed;top:8px;right:8px;width:min(44vw,240px);z-index:20;border:1px solid var(--line);box-shadow:0 4px 16px rgba(0,0,0,.6)} }
 </style>
 <script src="https://cdn.jsdelivr.net/pyodide/v0.27.7/full/pyodide.js"></script>
 <script src="/consent-ga.js" defer data-ga-id="G-BW2TVT3YZ9" data-privacy="/privacy.html"></script>
@@ -93,6 +93,7 @@
 
   <div id="srcbox"></div>
   <div id="ytbox"><div id="ytplayer"></div></div>
+  <div id="pvbox"><video id="orig" controls playsinline></video><img id="origimg" alt="Original GIF"></div>
 
   <div><label class="f" for="mode">Mode</label>
     <select id="mode"><option value="truecolor">truecolor — full RGB</option><option value="ascii-color">ascii-color — 8 ANSI colours</option><option value="bw">bw — black &amp; white</option></select></div>
@@ -102,8 +103,7 @@
 
   <div><label class="f">Columns: <span id="colsv">80</span></label><input type="range" id="cols" min="30" max="200" step="2" value="80"></div>
 
-  <div class="row"><button class="btn" id="png" disabled>Save PNG</button><button class="btn" id="copy" disabled>Copy text</button></div>
-  <div class="row"><button class="btn" id="gifsave" style="display:none">Save as GIF</button><button class="btn" id="recvid" style="display:none">Record video</button></div>
+  <div class="row"><button class="btn" id="png" disabled>Save PNG</button><button class="btn" id="gifsave" style="display:none" disabled>Save GIF</button><button class="btn" id="recvid" style="display:none" disabled>Save video</button><button class="btn" id="copy" disabled>Copy text</button></div>
 
   <div class="cli"><small>Same result in your terminal:</small><span id="cmd"></span></div>
   <div class="cli" style="color:var(--fg)"><small>Install</small>pip install movie-ascii</div>
@@ -113,7 +113,6 @@
 <main>
   <div id="stage"><pre id="out"></pre><div id="hint"></div></div>
   <div id="bar"><span id="status"></span><label class="mir" id="mirw" style="display:none"><input type="checkbox" id="mir" checked> mirror</label><span id="fps"></span></div>
-  <video id="orig" controls playsinline></video>
 <section class="about" id="about">
   <h2>What is movie-ascii?</h2>
   <p>movie-ascii is a free, open-source Python library that turns videos, GIFs and images into ASCII art. This page runs the very same library inside your browser through WebAssembly, so you can try it without installing anything.</p>
@@ -259,7 +258,10 @@ function buildSrc() {
 }
 $('tabs').onclick = e => {
   const k = e.target.dataset.k; if (!k) return;
-  stop(); kind = k; gifFile = null; $('gifsave').style.display = $('recvid').style.display = 'none';
+  stop(); kind = k; gifFile = null;
+  $('png').style.display = kind === 'gif' || kind === 'video' ? 'none' : '';
+  $('gifsave').style.display = kind === 'gif' ? '' : 'none'; $('recvid').style.display = kind === 'video' ? '' : 'none';
+  $('gifsave').disabled = $('recvid').disabled = true;
   document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === e.target));
   buildSrc(); out.innerHTML = ''; $('status').textContent = ''; $('fps').textContent = '';
   $('png').disabled = $('copy').disabled = true; update();
@@ -273,19 +275,52 @@ function stop() {
   if (rec) stopRec(false);
   if (exp) exp.cancel = true;
   running = false; src = null;
+  if (gifRun) { gifRun.dead = true; try { gifRun.dec && gifRun.dec.close(); } catch (e) {} gifRun = null; }
   if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
   if (objUrl) { URL.revokeObjectURL(objUrl); objUrl = null; }
   orig.pause(); orig.removeAttribute('src'); orig.srcObject = null; orig.style.display = 'none';
+  $('origimg').style.display = 'none'; $('origimg').removeAttribute('src'); $('pvbox').style.display = 'none';
   if (ytPlayer && ytPlayer.destroy) { try { ytPlayer.destroy(); } catch (e) {} }
   ytPlayer = null; $('ytbox').style.display = 'none'; $('ytbox').innerHTML = '<div id="ytplayer"></div>';
 }
+// Animated GIFs: drawImage() only ever gives the first frame, so decode and time the frames ourselves
+let gifRun = null;
+async function playGif(f) {
+  const run = gifRun = { dead: false, dec: null };
+  try {
+    const dec = run.dec = new ImageDecoder({ data: await f.arrayBuffer(), type: 'image/gif' });
+    await dec.tracks.ready; await dec.completed;
+    const n = dec.tracks.selectedTrack.frameCount, c = document.createElement('canvas'), x = c.getContext('2d');
+    let i = 0, first = true;
+    const step = async () => {
+      if (run.dead) return;
+      const { image } = await dec.decode({ frameIndex: i });
+      if (run.dead) { image.close(); return; }
+      if (first) { c.width = image.displayWidth; c.height = image.displayHeight; }
+      x.drawImage(image, 0, 0); const d = Math.max(20, (image.duration || 100000) / 1000); image.close();
+      if (first) { first = false; src = c; begin(true); }
+      i = (i + 1) % n; setTimeout(step, d);
+    };
+    await step();
+  } catch (e) {
+    if (run.dead) return;
+    const im = $('origimg'); if (im.complete && im.naturalWidth) { src = im; begin(true); } else $('status').textContent = 'Could not read that GIF.';
+  }
+}
 function loadFile(f) {
   stop(); objUrl = URL.createObjectURL(f); $('status').textContent = f.name;
-  gifFile = kind === 'gif' ? f : null; $('gifsave').style.display = gifFile ? '' : 'none'; $('recvid').style.display = kind === 'video' ? '' : 'none';
+  gifFile = kind === 'gif' ? f : null; $('gifsave').disabled = !gifFile; $('recvid').disabled = kind !== 'video';
   if (kind === 'video') {
-    orig.src = objUrl; orig.style.display = 'block'; orig.muted = false; orig.controls = true; src = orig;
+    $('pvbox').style.display = 'block'; orig.src = objUrl; orig.style.display = 'block'; orig.muted = false; orig.controls = true; src = orig;
     orig.onloadeddata = () => begin(true);
     orig.onerror = () => { $('status').textContent = 'This browser cannot decode that video.'; };
+  } else if (kind === 'gif') {
+    // shown on the page so the browser keeps animating it; the same element feeds the renderer
+    const im = $('origimg'); $('pvbox').style.display = 'block'; im.style.display = 'block';
+    im.onload = () => { if (!window.ImageDecoder) { src = im; begin(true); } };
+    if (window.ImageDecoder) playGif(f);
+    im.onerror = () => { $('status').textContent = 'Could not read that image.'; };
+    im.src = objUrl; src = null;
   } else {
     const im = new Image();
     im.onload = () => { src = im; begin(kind === 'gif'); };
@@ -341,7 +376,7 @@ async function startYt() {
 }
 function startYtRelay(id, note) {
   $('status').textContent = note;
-  orig.src = '/api/yt?v=' + encodeURIComponent(id); orig.style.display = 'block'; orig.muted = false; orig.controls = true; src = orig;
+  $('pvbox').style.display = 'block'; orig.src = '/api/yt?v=' + encodeURIComponent(id); orig.style.display = 'block'; orig.muted = false; orig.controls = true; src = orig;
   orig.onloadeddata = () => { $('status').textContent = 'youtube.com/watch?v=' + id + ' (relay)'; track('yt_ok'); begin(true); };
   orig.onerror = async () => {
     src = null; running = false;
@@ -370,7 +405,7 @@ function cliCmd(name) {
 /* ------------------------------------------------------------- render loop */
 const cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true });
 function dims() {
-  return src instanceof HTMLVideoElement ? [src.videoWidth, src.videoHeight] : [src.naturalWidth, src.naturalHeight];
+  return src instanceof HTMLVideoElement ? [src.videoWidth, src.videoHeight] : src instanceof HTMLCanvasElement ? [src.width, src.height] : [src.naturalWidth, src.naturalHeight];
 }
 function grab(maxW) {
   const [w, h] = dims(); if (!w || !h) return null;
